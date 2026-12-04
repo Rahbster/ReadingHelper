@@ -45,6 +45,83 @@ export function getMinimalPairPartners(word) {
     return group ? group.filter((w) => w !== lower) : [];
 }
 
+// High-frequency function words filtered out for Level 2–4 stories so older readers
+// practice rich story vocabulary instead of basic filler words.
+const STORY_STOP_WORDS = new Set([
+    'the', 'and', 'was', 'for', 'are', 'but', 'not', 'you', 'all', 'any',
+    'can', 'had', 'her', 'his', 'one', 'our', 'out', 'get', 'has', 'him',
+    'how', 'its', 'may', 'now', 'see', 'two', 'way', 'who', 'did', 'let',
+    'put', 'say', 'she', 'too', 'use', 'that', 'with', 'have', 'this', 'will',
+    'your', 'from', 'they', 'been', 'into', 'more', 'some', 'than', 'them',
+    'then', 'were', 'what', 'when', 'said', 'went', 'came', 'very', 'just',
+    'only', 'over', 'also', 'back', 'after', 'well', 'even', 'most', 'made'
+]);
+
+/**
+ * Extracts a deduplicated vocabulary list from story text for Word Match.
+ * For Level 2+ (ages 8–12) or longer stories, filters out basic stop words (unless
+ * the story is too short) and prioritizes curated `phonetics` words & longer vocabulary.
+ *
+ * @param {string} storyContent
+ * @param {{ level?: number, phonetics?: Object<string, string> }} [options={}]
+ * @returns {string[]}
+ */
+export function extractStoryGameWords(storyContent, options = {}) {
+    if (!storyContent) return [];
+    const level = Number(options.level) || 1;
+    const phoneticsKeys = new Set(
+        Object.keys(options.phonetics || {}).map((k) => k.toLowerCase().trim())
+    );
+
+    const rawWords = storyContent
+        .replace(/\[IMAGE:[^\]]*\]/g, ' ')
+        .split(/[\s\n]+/)
+        .map((w) => w.toLowerCase()
+            .replace(/[\u2018\u2019]/g, "'")
+            .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
+            .replace(/[^\w'-]/g, '')
+        )
+        .filter((w) => w.length > 2 && /[a-z]/.test(w));
+
+    const allUnique = [...new Set(rawWords)];
+    if (level <= 1 && allUnique.length <= 45) {
+        return allUnique;
+    }
+
+    const filtered = allUnique.filter((w) => {
+        if (phoneticsKeys.has(w)) return true;
+        // Keep minimal-pair words on Level 2, filter stop words on Level 2+
+        if (level === 2 && MINIMAL_PAIR_MAP.has(w) && !['the', 'and', 'for', 'you'].includes(w)) {
+            return true;
+        }
+        return !STORY_STOP_WORDS.has(w);
+    });
+
+    const pool = filtered.length >= 12 ? filtered : allUnique;
+
+    // For Level 3–4 (ages 9–12), prioritize curated phonetics words and 6+ letter vocabulary
+    // if the story has a large word pool (> 24 words) so samples focus on interesting words.
+    if (level >= 3 && pool.length > 24) {
+        const priority = [];
+        const standard = [];
+        for (const w of pool) {
+            if (phoneticsKeys.has(w) || w.length >= 6) {
+                priority.push(w);
+            } else {
+                standard.push(w);
+            }
+        }
+        if (priority.length >= 24) {
+            return priority;
+        }
+        if (priority.length >= 8) {
+            return [...priority, ...standard.slice(0, 24 - priority.length)];
+        }
+    }
+
+    return pool;
+}
+
 export class GameManager {
     constructor(options = {}) {
         this.toastManager = options.toastManager;

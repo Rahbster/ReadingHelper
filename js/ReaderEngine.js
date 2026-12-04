@@ -92,9 +92,9 @@ export function tokenizeStory(text) {
 
 /**
  * Renders an `[IMAGE: ...]` token into safe, escaped HTML while preserving compatibility
- * with `ai-manager.js` metadata and session image maps.
+ * with `ai-manager.js` metadata, session image maps, and Ken Burns pan-and-zoom framing.
  */
-function renderImageBlock(identifier, options) {
+function renderImageBlock(identifier, options, imageIndex = 0) {
     const {
         aiMetadata = {},
         sessionImages = {},
@@ -103,6 +103,7 @@ function renderImageBlock(identifier, options) {
         isCreatorMode = false
     } = options;
 
+    const kbVariantClass = `kb-variant-${Math.abs(Number(imageIndex) || 0) % 4}`;
     const isAiGenerated = identifier.startsWith('ai-gen-');
     const isFilePath = !isAiGenerated && /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(identifier);
 
@@ -111,7 +112,7 @@ function renderImageBlock(identifier, options) {
         const rawSrc = localImageUrls[imageName] || `${currentStoryPath}${identifier}`.replace(/ /g, '%20');
         const safeSrc = escapeHtml(rawSrc);
         const titleAttr = isCreatorMode ? ` title="${escapeHtml(identifier)}"` : '';
-        return `<img src="${safeSrc}" alt="Story illustration" class="story-image" loading="lazy" decoding="async"${titleAttr}>`;
+        return `<figure class="story-image-frame ${kbVariantClass}"><img src="${safeSrc}" alt="Story illustration" class="story-image" loading="lazy" decoding="async"${titleAttr}></figure>`;
     }
 
     if (isAiGenerated) {
@@ -136,7 +137,7 @@ function renderImageBlock(identifier, options) {
         if (metadata.status === 'success' && localImageUrls[fileName]) {
             const safeSrc = escapeHtml(localImageUrls[fileName]);
             const titleAttr = isCreatorMode ? ` title="${safePrompt}"` : '';
-            return `<img src="${safeSrc}" alt="${safePrompt}" class="story-image"${titleAttr}>`;
+            return `<figure class="story-image-frame ${kbVariantClass}"><img src="${safeSrc}" alt="${safePrompt}" class="story-image" loading="lazy" decoding="async"${titleAttr}></figure>`;
         }
 
         if (metadata.status === 'generating') {
@@ -184,6 +185,7 @@ export function buildStoryHtml(text, options = {}) {
     const tokens = tokenizeStory(text);
     const blocks = [];
     let currentParagraphParts = [];
+    let imageIndex = 0;
 
     const flushParagraph = () => {
         if (currentParagraphParts.length > 0) {
@@ -200,7 +202,7 @@ export function buildStoryHtml(text, options = {}) {
             flushParagraph();
         } else if (tok.type === 'image') {
             flushParagraph();
-            blocks.push(renderImageBlock(tok.identifier, options));
+            blocks.push(renderImageBlock(tok.identifier, options, imageIndex++));
         } else if (tok.type === 'word') {
             const endAttr = tok.sentenceEnd ? ' data-sentence-end="true"' : '';
             currentParagraphParts.push(

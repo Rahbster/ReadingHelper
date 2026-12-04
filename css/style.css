@@ -207,6 +207,10 @@ header h1 {
     background-color: #dbeafe;
     color: #1e40af;
 }
+.level-badge.level-4 {
+    background-color: #ede9fe;
+    color: #5b21b6;
+}
 
 [data-theme="dark"] .level-badge.level-1 {
     background-color: #14532d;
@@ -219,6 +223,10 @@ header h1 {
 [data-theme="dark"] .level-badge.level-3 {
     background-color: #1e3a8a;
     color: #bfdbfe;
+}
+[data-theme="dark"] .level-badge.level-4 {
+    background-color: #4c1d95;
+    color: #ddd6fe;
 }
 
 .item-meta-label {
@@ -427,6 +435,18 @@ header h1 {
     max-width: 34ch;
 }
 
+/* --- Story Illustrations & Ken Burns Presentation --- */
+.story-image-frame {
+    display: block;
+    max-width: min(88%, 640px);
+    margin: 1.5rem auto;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+    background-color: var(--secondary-bg);
+    position: relative;
+}
+
 .story-image {
     display: block;
     max-width: min(85%, 640px);
@@ -434,6 +454,56 @@ header h1 {
     margin: 1.5rem auto;
     border-radius: 12px;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.story-image-frame .story-image {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+    transform-origin: center center;
+    will-change: transform;
+    animation-duration: 20s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+    animation-direction: alternate;
+    animation-play-state: paused;
+}
+
+.story-image-frame.kb-variant-0 .story-image { animation-name: ken-burns-0; }
+.story-image-frame.kb-variant-1 .story-image { animation-name: ken-burns-1; animation-duration: 22s; }
+.story-image-frame.kb-variant-2 .story-image { animation-name: ken-burns-2; animation-duration: 19s; }
+.story-image-frame.kb-variant-3 .story-image { animation-name: ken-burns-3; animation-duration: 21s; }
+
+body:not([data-ken-burns="off"]) .story-image-frame.in-view .story-image {
+    animation-play-state: running;
+}
+
+body[data-ken-burns="off"] .story-image-frame .story-image {
+    animation: none !important;
+    transform: none !important;
+    will-change: auto;
+}
+
+@keyframes ken-burns-0 {
+    0% { transform: scale(1.03) translate3d(1.0%, 0.8%, 0); }
+    100% { transform: scale(1.12) translate3d(-2.2%, -1.8%, 0); }
+}
+
+@keyframes ken-burns-1 {
+    0% { transform: scale(1.12) translate3d(2.4%, -1.4%, 0); }
+    100% { transform: scale(1.03) translate3d(-1.0%, 0.8%, 0); }
+}
+
+@keyframes ken-burns-2 {
+    0% { transform: scale(1.03) translate3d(-0.8%, 1.2%, 0); }
+    100% { transform: scale(1.11) translate3d(1.8%, -2.0%, 0); }
+}
+
+@keyframes ken-burns-3 {
+    0% { transform: scale(1.11) translate3d(-2.0%, -1.6%, 0); }
+    100% { transform: scale(1.03) translate3d(1.0%, 1.0%, 0); }
 }
 
 .speakable-word {
@@ -732,12 +802,86 @@ dialog.modal::backdrop {
 }
 
 /* Modals with dedicated scrollable body lists keep header & footer pinned without nested scrollbars */
+#story-modal .modal-content {
+    width: min(94vw, 660px);
+    max-height: min(90dvh, 760px);
+}
+
 #story-modal .modal-content,
 #game-set-select-modal .modal-content,
 #chat-modal .modal-content {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+.story-filter-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    flex-shrink: 0;
+}
+
+.story-search-input {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1.5px solid var(--border-color);
+    border-radius: 8px;
+    background-color: var(--background-color);
+    color: var(--text-color);
+    font-family: var(--font-main);
+    font-size: 0.85em;
+    box-sizing: border-box;
+}
+
+.story-search-input:focus-visible {
+    outline: 3px solid var(--highlight-color);
+    outline-offset: 1px;
+}
+
+.story-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.story-filter-pill {
+    appearance: none;
+    border: 1px solid var(--border-color);
+    background-color: var(--background-color);
+    color: var(--text-color);
+    font-family: var(--font-main);
+    font-size: 0.72em;
+    font-weight: bold;
+    padding: 5px 11px;
+    min-height: 34px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.story-filter-pill:hover {
+    background-color: var(--item-hover-bg);
+}
+
+.story-filter-pill.active {
+    background-color: var(--primary-color);
+    color: #ffffff;
+    border-color: var(--primary-color);
+}
+
+.story-filter-pill:focus-visible {
+    outline: 3px solid var(--highlight-color);
+    outline-offset: 2px;
+}
+
+.story-filter-empty {
+    margin: 1rem 0;
+    color: var(--muted-text);
+    font-size: 0.9em;
+    font-style: italic;
 }
 
 #story-list,
@@ -782,6 +926,104 @@ dialog.modal::backdrop {
 .story-item-title {
     flex-grow: 1;
     text-align: left;
+}
+
+.story-item.story-card {
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+}
+
+.story-card-thumb {
+    width: 68px;
+    height: 68px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background-color: var(--secondary-bg);
+    border: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+
+.story-card-thumb-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.story-card-thumb-fallback {
+    font-size: 1.65rem;
+}
+
+.story-card-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: left;
+}
+
+.story-card-header-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.story-series-tag {
+    font-size: 0.68em;
+    font-weight: bold;
+    color: var(--primary-color);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+[data-theme="dark"] .story-series-tag {
+    color: var(--secondary-text);
+}
+
+.story-card-summary {
+    margin: 0;
+    font-size: 0.78em;
+    font-weight: normal;
+    line-height: 1.35;
+    color: var(--muted-text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.story-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-top: 2px;
+}
+
+.story-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.68em;
+    font-weight: bold;
+    background-color: var(--secondary-bg);
+    color: var(--secondary-text);
+}
+
+.story-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
 }
 
 .story-share-btn,
@@ -895,6 +1137,15 @@ dialog.modal::backdrop {
     justify-content: center;
     margin-top: 0.5rem;
     flex-shrink: 0;
+}
+
+.load-options.load-options-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.load-options.load-options-row > .theme-button {
+    flex: 1 1 180px;
 }
 
 .modal-footer-buttons {

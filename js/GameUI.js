@@ -5,6 +5,7 @@
  */
 
 import * as storyManager from '../story-manager.js';
+import { extractStoryGameWords } from './GameManager.js';
 import {
     escapeHtml,
     openDialog,
@@ -45,9 +46,10 @@ let celebrationRafId = null;
 
 export function getLevelBadgeHtml(level) {
     const num = Number(level);
-    if (num === 1) return '<span class="level-badge level-1" title="Beginner">Level 1 🌱</span>';
-    if (num === 2) return '<span class="level-badge level-2" title="Growing Reader">Level 2 🌿</span>';
-    if (num === 3) return '<span class="level-badge level-3" title="Confident Reader">Level 3 🌳</span>';
+    if (num === 1) return '<span class="level-badge level-1" title="Beginner (Ages 6–7)">Level 1 🌱</span>';
+    if (num === 2) return '<span class="level-badge level-2" title="Growing Reader (Ages 8–9)">Level 2 🌿</span>';
+    if (num === 3) return '<span class="level-badge level-3" title="Confident Reader (Ages 9–10)">Level 3 🌳</span>';
+    if (num === 4) return '<span class="level-badge level-4" title="Advanced Reader (Ages 11–12)">Level 4 🚀</span>';
     return '';
 }
 
@@ -485,11 +487,15 @@ export async function startSelectedGame() {
         wordList = set.words.split(',').map((w) => w.trim()).filter(Boolean);
     } else {
         let storyContent = '';
+        let storyLevel = 1;
+        let storyPhonetics = {};
         if (selectedItemType === 'story') {
             const story = await storyManager.getUserStoryById(selectedGameSetId);
             if (!story) return;
             title = story.title;
             storyContent = story.content;
+            storyLevel = Number(story.level) || 2;
+            storyPhonetics = story.phonetics || {};
             if (story.images) {
                 currentGameImages = Object.values(story.images).filter((img) => img && img.startsWith('data:'));
             }
@@ -499,9 +505,16 @@ export async function startSelectedGame() {
                 const manifest = await res.json();
                 const entry = manifest.find((s) => s.path === selectedGameSetId);
                 title = (entry && entry.title) || 'Story Game';
+                storyLevel = (entry && Number(entry.level)) || 1;
 
-                const response = await fetch(`${selectedGameSetId}story.txt`);
+                const [response, phoneticsRes] = await Promise.all([
+                    fetch(`${selectedGameSetId}story.txt`),
+                    fetch(`${selectedGameSetId}phonetics.json`).catch(() => null)
+                ]);
                 storyContent = await response.text();
+                if (phoneticsRes && phoneticsRes.ok) {
+                    storyPhonetics = await phoneticsRes.json().catch(() => ({}));
+                }
 
                 const imgRegex = /\[IMAGE:\s*(.*?)\s*\]/g;
                 let m;
@@ -515,15 +528,10 @@ export async function startSelectedGame() {
             }
         }
 
-        const rawWords = storyContent.replace(/\[IMAGE:.*?\]/g, '')
-            .split(/[\s\n]+/)
-            .map((w) => w.toLowerCase()
-                .replace(/[\u2018\u2019]/g, "'")
-                .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
-                .replace(/[^\w']/g, '')
-            )
-            .filter((w) => w.length > 2 && /[a-z]/.test(w));
-        wordList = [...new Set(rawWords)];
+        wordList = extractStoryGameWords(storyContent, {
+            level: storyLevel,
+            phonetics: storyPhonetics
+        });
 
         if (wordList.length < 4) {
             if (toastManager) toastManager.show('This story needs at least 4 words for a game!', 'error');

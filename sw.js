@@ -1,4 +1,5 @@
-const CACHE_NAME = 'reading-helper-cache-v21';
+const CACHE_NAME = 'reading-helper-cache-v22';
+const MEDIA_CACHE_NAME = 'reading-helper-media-v1';
 
 // App Shell - core files required for offline startup
 const appShellFiles = [
@@ -37,6 +38,14 @@ const appShellFiles = [
     './instructions.html'
 ];
 
+function isStoryMediaPath(pathname) {
+    return /\/stories\/.*\.(?:webp|png|jpe?g|gif|svg)$/i.test(pathname);
+}
+
+function isStoryDataPath(pathname) {
+    return /\/stories\/.*\.(?:txt|json)$/i.test(pathname);
+}
+
 self.addEventListener('install', (event) => {
     event.waitUntil(
         (async () => {
@@ -52,25 +61,38 @@ self.addEventListener('install', (event) => {
                 console.warn('Could not fetch stories.json during SW install:', e);
             }
 
+            // Always precache lightweight story text & phonetics/pronunciation manifests so all story reading works offline immediately
             const storyFiles = stories.flatMap((story) => [
                 `./${story.path}story.txt`,
                 `./${story.path}phonetics.json`,
                 `./${story.path}pronunciations.json`
             ]);
 
-            const imageFiles = [];
+            // Precache cover thumbnails (plus full scene illustrations when library is compact; larger libraries cache scene WebPs on-demand or via "Save All Offline")
+            const mediaUrls = [];
+            const precacheAllSceneImages = stories.length <= 8;
+
             await Promise.all(
                 stories.map(async (story) => {
+                    if (story.cover) {
+                        mediaUrls.push(`./${story.path}${story.cover}`.replace(/ /g, '%20'));
+                    }
+                    if (!precacheAllSceneImages && story.cover) return;
+
                     try {
                         const storyTextResponse = await fetch(`./${story.path}story.txt`, { cache: 'no-cache' });
                         if (!storyTextResponse.ok) return;
                         const storyText = await storyTextResponse.text();
                         const imageRegex = /\[IMAGE:\s*(.*?)\s*\]/g;
                         let match;
+                        let foundFirst = false;
                         while ((match = imageRegex.exec(storyText)) !== null) {
                             const imagePath = match[1].trim();
                             const fullImagePath = `./${story.path}${imagePath}`.replace(/ /g, '%20');
-                            imageFiles.push(fullImagePath);
+                            if (precacheAllSceneImages || !foundFirst) {
+                                mediaUrls.push(fullImagePath);
+                                foundFirst = true;
+                            }
                         }
                     } catch (e) {
                         console.warn(`Could not fetch story text for ${story.path} during cache-fill.`);
@@ -78,25 +100,34 @@ self.addEventListener('install', (event) => {
                 })
             );
 
-            const urlsToCache = [...new Set([
-                ...appShellFiles,
-                ...storyFiles,
-                ...imageFiles
-            ])];
+            const shellUrls = [...new Set([...appShellFiles, ...storyFiles])];
+            const uniqueMediaUrls = [...new Set(mediaUrls)];
 
-            const cache = await caches.open(CACHE_NAME);
-            await Promise.all(
-                urlsToCache.map(async (url) => {
+            const [shellCache, mediaCache] = await Promise.all([
+                caches.open(CACHE_NAME),
+                caches.open(MEDIA_CACHE_NAME)
+            ]);
+
+            await Promise.all([
+                ...shellUrls.map(async (url) => {
                     try {
                         const response = await fetch(url, { cache: 'no-cache' });
-                        if (response.ok) {
-                            await cache.put(url, response);
-                        }
+                        if (response.ok) await shellCache.put(url, response);
                     } catch (error) {
-                        console.warn(`Failed to cache ${url}:`, error);
+                        console.warn(`Failed to cache shell file ${url}:`, error);
+                    }
+                }),
+                ...uniqueMediaUrls.map(async (url) => {
+                    try {
+                        const existing = await mediaCache.match(url);
+                        if (existing) return;
+                        const response = await fetch(url, { cache: 'no-cache' });
+                        if (response.ok) await mediaCache.put(url, response);
+                    } catch (error) {
+                        console.warn(`Failed to cache media file ${url}:`, error);
                     }
                 })
-            );
+            ]);
         })()
     );
 });
@@ -114,29 +145,42 @@ self.addEventListener('fetch', (event) => {
 
     event.respondWith(
         (async () => {
-            const cache = await caches.open(CACHE_NAME);
+            const shellCache = await caches.open(CACHE_NAME);
 
-            // 1. Try exact cache match first
-            const exactMatch = await cache.match(event.request);
-            if (exactMatch) return exactMatch;
+            // 1. Try shell cache or persistent story media cache first
+            const exactShellMatch = await shellCache.match(event.request);
+            if (exactShellMatch) return exactShellMatch;
+
+            const mediaCache = isSameOrigin && (isStoryMediaPath(url.pathname) || isStoryDataPath(url.pathname))
+                ? await caches.open(MEDIA_CACHE_NAME)
+                : null;
+
+            if (mediaCache) {
+                const mediaMatch = await mediaCache.match(event.request);
+                if (mediaMatch) return mediaMatch;
+            }
 
             // 2. For same-origin requests with query params (e.g. PWA shortcuts ?mode=game),
             // match ignoring search query so offline shortcuts work reliably
             if (isSameOrigin && url.search) {
-                const strippedMatch = await cache.match(event.request, { ignoreSearch: true });
+                const strippedMatch = await shellCache.match(event.request, { ignoreSearch: true });
                 if (strippedMatch) return strippedMatch;
             }
 
-            // 3. Fetch from network and cache fonts/same-origin assets for offline reuse
+            // 3. Fetch from network and runtime-cache fonts + story WebP/text assets for offline reuse
             try {
                 const networkResponse = await fetch(event.request);
-                if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque') && isGoogleFont) {
-                    cache.put(event.request, networkResponse.clone());
+                if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
+                    if (isGoogleFont) {
+                        shellCache.put(event.request, networkResponse.clone());
+                    } else if (mediaCache && networkResponse.ok) {
+                        mediaCache.put(event.request, networkResponse.clone());
+                    }
                 }
                 return networkResponse;
             } catch (err) {
                 if (event.request.mode === 'navigate') {
-                    const fallback = await cache.match('./index.html');
+                    const fallback = await shellCache.match('./index.html');
                     if (fallback) return fallback;
                 }
                 throw err;
@@ -146,7 +190,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-    const cacheWhitelist = [CACHE_NAME];
+    const cacheWhitelist = [CACHE_NAME, MEDIA_CACHE_NAME];
     event.waitUntil(
         (async () => {
             await self.clients.claim();

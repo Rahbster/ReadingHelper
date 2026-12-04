@@ -51,9 +51,13 @@ const dom = {
     // Modal elements
     syllablePopup: document.getElementById('syllable-popup'),
     storyModal: document.getElementById('story-modal'),
+    storySearchInput: document.getElementById('story-search-input'),
+    storyFilterPills: document.getElementById('story-filter-pills'),
+    storyFilterEmpty: document.getElementById('story-filter-empty'),
     storyList: document.getElementById('story-list'),
     storyModalXBtn: document.getElementById('story-modal-x-btn'),
     refreshStoryListBtn: document.getElementById('refresh-story-list-btn'),
+    cacheAllStoriesBtn: document.getElementById('cache-all-stories-btn'),
     loadFromUrlBtn: document.getElementById('load-from-url-btn'),
     connectBtn: document.getElementById('connect-btn'),
     peerCountBadge: document.getElementById('peer-count-badge'),
@@ -73,6 +77,7 @@ const dom = {
     overlay: document.getElementById('overlay'),
     themeToggle: document.getElementById('theme-toggle'),
     soundToggle: document.getElementById('sound-toggle'),
+    motionToggle: document.getElementById('motion-toggle'),
     settingsNameInput: document.getElementById('settings-name'),
     googleApiKeyInput: document.getElementById('settings-google-api-key'),
     apiKeyStatus: document.getElementById('api-key-status'),
@@ -163,6 +168,8 @@ let lastSmoothScrollAt = 0;
 let wordStatsCache = null;
 let wordStatsSaveTimer = null;
 let dashboardDirty = false;
+let storyImageObserver = null;
+let activeStoryFilter = 'all';
 
 let renderTimeout;
 const handleStoryInputPreview = () => {
@@ -994,6 +1001,7 @@ function renderStory() {
     });
 
     dom.storyDisplay.innerHTML = html;
+    observeStoryImagesForKenBurns();
     lastHighlightedReadAlongElement = null;
     lastActiveKaraokeElement = null;
     storyWordElements = Array.from(dom.storyDisplay.querySelectorAll('.speakable-word'));
@@ -1017,9 +1025,12 @@ function setupEventListeners() {
         { element: dom.previewDeclineBtn, event: 'click', handler: declineSharedStoryPreview },
         // Story Modal
         { element: dom.loadFromUrlBtn, event: 'click', handler: handleLoadFromUrl },
+        { element: dom.cacheAllStoriesBtn, event: 'click', handler: cacheAllStoriesOffline },
         { element: dom.connectBtn, event: 'click', handler: handleConnectClick },
-        { element: dom.refreshStoryListBtn, event: 'click', handler: loadStoryLibrary },
+        { element: dom.refreshStoryListBtn, event: 'click', handler: () => loadStoryLibrary({ forceRefresh: true }) },
         { element: dom.storyList, event: 'click', handler: handleStoryListClick },
+        { element: dom.storySearchInput, event: 'input', handler: applyStoryFilters },
+        { element: dom.storyFilterPills, event: 'click', handler: handleStoryFilterPillClick },
         // Creator Mode
         { element: dom.illustrateStoryBtn, event: 'click', handler: illustrateStoryWithGemini },
         { element: dom.magicImageBtn, event: 'click', handler: insertMagicImageAtCursor },
@@ -1213,32 +1224,313 @@ async function handleConnectClick() {
     }
 }
 
-async function loadStoryLibrary() {
-    await loadDefaultStories();
-    await loadMyStories();
+function observeStoryImagesForKenBurns() {
+    if (storyImageObserver) {
+        storyImageObserver.disconnect();
+        storyImageObserver = null;
+    }
+    const frames = dom.storyDisplay ? dom.storyDisplay.querySelectorAll('.story-image-frame') : [];
+    if (!frames.length) return;
+
+    if (typeof IntersectionObserver !== 'function') {
+        frames.forEach((frame) => frame.classList.add('in-view'));
+        return;
+    }
+
+    storyImageObserver = new IntersectionObserver(
+        (entries) => {
+            entries.forEach((entry) => {
+                entry.target.classList.toggle('in-view', entry.isIntersecting);
+            });
+        },
+        { threshold: 0.05, rootMargin: '80px 0px' }
+    );
+
+    frames.forEach((frame) => storyImageObserver.observe(frame));
 }
 
-async function loadDefaultStories() {
-    if (dom.storyList.querySelector('#default-stories-group')) return;
+function renderBuiltInStoryCard(story, basePathPrefix = '') {
+    const rawPath = basePathPrefix ? new URL(story.path, basePathPrefix).href : story.path;
+    const safePath = escapeHtml(rawPath);
+    const safeTitle = escapeHtml(story.title || 'Untitled Story');
+    const levelNum = Number(story.level) || 0;
+    const category = story.category ? String(story.category).trim() : '';
+    const ageRange = story.ageRange ? String(story.ageRange).trim() : '';
+    const summary = story.summary ? String(story.summary).trim() : '';
+    const seriesLabel = story.series
+        ? `${story.series}${story.part ? ` • Part ${story.part}` : ''}`
+        : '';
+
+    let coverUrl = '';
+    if (story.cover) {
+        coverUrl = basePathPrefix
+            ? new URL(`${story.path}${story.cover}`, basePathPrefix).href
+            : `${story.path}${story.cover}`.replace(/ /g, '%20');
+    }
+
+    const searchBlob = [story.title, category, ageRange, summary, seriesLabel, levelNum ? `level ${levelNum}` : '']
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+    const thumbHtml = coverUrl
+        ? `<div class="story-card-thumb"><img src="${escapeHtml(coverUrl)}" alt="" class="story-card-thumb-img" loading="lazy" decoding="async"></div>`
+        : `<div class="story-card-thumb story-card-thumb-fallback" aria-hidden="true">📖</div>`;
+
+    const seriesHtml = seriesLabel
+        ? `<span class="story-series-tag">${escapeHtml(seriesLabel)}</span>`
+        : '';
+    const summaryHtml = summary
+        ? `<p class="story-card-summary">${escapeHtml(summary)}</p>`
+        : '';
+    const categoryHtml = category
+        ? `<span class="story-meta-chip story-category-chip">${escapeHtml(category)}</span>`
+        : '';
+    const ageHtml = ageRange
+        ? `<span class="story-meta-chip story-age-chip">Ages ${escapeHtml(ageRange)}</span>`
+        : '';
+
+    return `
+        <div class="story-item story-card" role="button" tabindex="0"
+             data-path="${safePath}"
+             data-level="${levelNum || ''}"
+             data-category="${escapeHtml(category.toLowerCase())}"
+             data-category-label="${escapeHtml(category)}"
+             data-search="${escapeHtml(searchBlob)}">
+            ${thumbHtml}
+            <div class="story-card-body">
+                <div class="story-card-header-row">
+                    <span class="story-item-title">${safeTitle}</span>
+                    ${GameUI.getLevelBadgeHtml(levelNum)}
+                </div>
+                ${seriesHtml}
+                ${summaryHtml}
+                <div class="story-card-meta">
+                    ${categoryHtml}
+                    ${ageHtml}
+                </div>
+            </div>
+        </div>`;
+}
+
+function syncStoryFilterPills() {
+    if (!dom.storyFilterPills || !dom.storyList) return;
+
+    const cards = Array.from(dom.storyList.querySelectorAll('.story-item'));
+    const levels = new Set();
+    const categories = new Map(); // lower -> display label
+
+    cards.forEach((card) => {
+        const lvl = Number(card.dataset.level);
+        if (lvl >= 1 && lvl <= 4) levels.add(lvl);
+        const catLower = card.dataset.category;
+        const catLabel = card.dataset.categoryLabel;
+        if (catLower && catLabel && !categories.has(catLower)) {
+            categories.set(catLower, catLabel);
+        }
+    });
+
+    const levelMeta = {
+        1: '🌱 Lv 1',
+        2: '🌿 Lv 2',
+        3: '🌳 Lv 3',
+        4: '🚀 Lv 4'
+    };
+
+    const pills = [{ key: 'all', label: 'All' }];
+    [1, 2, 3, 4].forEach((lvl) => {
+        if (levels.has(lvl)) {
+            pills.push({ key: `level:${lvl}`, label: levelMeta[lvl] });
+        }
+    });
+    for (const [catLower, catLabel] of categories.entries()) {
+        pills.push({ key: `cat:${catLower}`, label: catLabel });
+    }
+
+    if (!pills.some((p) => p.key === activeStoryFilter)) {
+        activeStoryFilter = 'all';
+    }
+
+    dom.storyFilterPills.innerHTML = pills.map((p) => {
+        const isActive = p.key === activeStoryFilter;
+        return `<button type="button" class="story-filter-pill${isActive ? ' active' : ''}" data-filter="${escapeHtml(p.key)}" aria-pressed="${isActive}">${escapeHtml(p.label)}</button>`;
+    }).join('');
+}
+
+function handleStoryFilterPillClick(event) {
+    const pill = event.target.closest('.story-filter-pill');
+    if (!pill) return;
+    activeStoryFilter = pill.dataset.filter || 'all';
+    dom.storyFilterPills.querySelectorAll('.story-filter-pill').forEach((btn) => {
+        const active = btn.dataset.filter === activeStoryFilter;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+    });
+    applyStoryFilters();
+}
+
+function applyStoryFilters() {
+    if (!dom.storyList) return;
+    const query = (dom.storySearchInput?.value || '').trim().toLowerCase();
+    const groups = Array.from(dom.storyList.querySelectorAll('.story-group'));
+    let visibleCount = 0;
+
+    groups.forEach((group) => {
+        const items = Array.from(group.querySelectorAll('.story-item'));
+        let groupMatches = 0;
+
+        items.forEach((item) => {
+            let matchesFilter = true;
+            if (activeStoryFilter.startsWith('level:')) {
+                const targetLvl = activeStoryFilter.slice(6);
+                matchesFilter = item.dataset.level === targetLvl;
+            } else if (activeStoryFilter.startsWith('cat:')) {
+                const targetCat = activeStoryFilter.slice(4);
+                matchesFilter = item.dataset.category === targetCat;
+            }
+
+            const searchTarget = item.dataset.search || item.textContent.toLowerCase();
+            const matchesSearch = !query || searchTarget.includes(query);
+            const show = matchesFilter && matchesSearch;
+            item.classList.toggle('hidden', !show);
+            if (show) {
+                groupMatches++;
+                visibleCount++;
+            }
+        });
+
+        group.classList.toggle('hidden', groupMatches === 0);
+        if ((query || activeStoryFilter !== 'all') && groupMatches > 0) {
+            const header = group.querySelector('.story-group-header');
+            header?.classList.remove('collapsed');
+            header?.setAttribute('aria-expanded', 'true');
+            header?.nextElementSibling?.classList.remove('hidden');
+        }
+    });
+
+    if (dom.storyFilterEmpty) {
+        dom.storyFilterEmpty.classList.toggle('hidden', visibleCount > 0 || groups.length === 0);
+    }
+}
+
+async function hydrateLocalStoryThumbnails() {
+    if (!dom.storyList) return;
+    const pendingImgs = Array.from(dom.storyList.querySelectorAll('img[data-idb-cover]'));
+    await Promise.all(
+        pendingImgs.map(async (imgEl) => {
+            const key = imgEl.dataset.idbCover;
+            if (!key) return;
+            try {
+                const dataUrl = await ImageStorage.getImage(key);
+                if (dataUrl) {
+                    imgEl.src = dataUrl;
+                    imgEl.classList.remove('hidden');
+                    imgEl.parentElement?.querySelector('.story-card-thumb-fallback-icon')?.classList.add('hidden');
+                }
+            } catch (e) {
+                // Keep fallback icon on error
+            }
+        })
+    );
+}
+
+async function cacheAllStoriesOffline() {
+    const btn = dom.cacheAllStoriesBtn;
+    if (btn) btn.disabled = true;
+    const setBtnLabel = (text) => {
+        if (!btn) return;
+        const span = btn.querySelector('span');
+        if (span) span.textContent = text;
+        else btn.textContent = text;
+    };
+
+    try {
+        setBtnLabel('⏳ Scanning...');
+        const res = await fetch('stories.json', { cache: 'no-cache' });
+        if (!res.ok) throw new Error('Could not read stories.json');
+        const stories = await res.json();
+
+        const assetUrls = new Set(['./stories.json']);
+        await Promise.all(
+            stories.map(async (story) => {
+                assetUrls.add(`./${story.path}story.txt`);
+                assetUrls.add(`./${story.path}phonetics.json`);
+                assetUrls.add(`./${story.path}pronunciations.json`);
+                if (story.cover) {
+                    assetUrls.add(`./${story.path}${story.cover}`.replace(/ /g, '%20'));
+                }
+                try {
+                    const txtRes = await fetch(`./${story.path}story.txt`);
+                    if (txtRes.ok) {
+                        const txt = await txtRes.text();
+                        const imgRegex = /\[IMAGE:\s*(.*?)\s*\]/g;
+                        let m;
+                        while ((m = imgRegex.exec(txt)) !== null) {
+                            const relImg = m[1].trim();
+                            if (!relImg.startsWith('ai-gen-')) {
+                                assetUrls.add(`./${story.path}${relImg}`.replace(/ /g, '%20'));
+                            }
+                        }
+                    }
+                } catch (e) {}
+            })
+        );
+
+        const urls = [...assetUrls];
+        const mediaCache = ('caches' in window) ? await caches.open('reading-helper-media-v1') : null;
+        let completed = 0;
+
+        for (const url of urls) {
+            completed++;
+            setBtnLabel(`⏳ Saving ${completed}/${urls.length}...`);
+            try {
+                const response = await fetch(url);
+                if (response.ok && mediaCache) {
+                    await mediaCache.put(url, response.clone());
+                }
+            } catch (e) {}
+        }
+
+        setBtnLabel('✓ All Saved Offline');
+        toastManager.show('All story texts and WebP illustrations are saved offline!', 'success');
+    } catch (error) {
+        console.error('Offline story caching failed:', error);
+        setBtnLabel('📥 Save All Offline');
+        toastManager.show('Could not save stories offline. Check your connection.', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function loadStoryLibrary(options = {}) {
+    await loadDefaultStories(options);
+    await loadMyStories();
+    syncStoryFilterPills();
+    applyStoryFilters();
+}
+
+async function loadDefaultStories(options = {}) {
+    const existingGroup = dom.storyList.querySelector('#default-stories-group');
+    if (existingGroup && !options.forceRefresh) return;
 
     try {
         const response = await fetch('stories.json');
         const stories = await response.json();
 
-        const storiesHtml = stories.map((story) => `
-            <div class="story-item" role="button" tabindex="0" data-path="${escapeHtml(story.path)}">
-                <span class="story-item-title">${escapeHtml(story.title)}</span>
-                ${GameUI.getLevelBadgeHtml(story.level)}
-            </div>`
-        ).join('');
+        const storiesHtml = stories.map((story) => renderBuiltInStoryCard(story)).join('');
 
-        const groupHtml = `
-            <div id="default-stories-group" class="story-group">
-                <button type="button" class="story-group-header" aria-expanded="true">Read-Along Stories</button>
-                <div class="story-group-content">${storiesHtml}</div>
-            </div>
-        `;
-        dom.storyList.insertAdjacentHTML('beforeend', groupHtml);
+        if (existingGroup) {
+            const content = existingGroup.querySelector('.story-group-content');
+            if (content) content.innerHTML = storiesHtml;
+        } else {
+            const groupHtml = `
+                <div id="default-stories-group" class="story-group">
+                    <button type="button" class="story-group-header" aria-expanded="true">Read-Along Stories</button>
+                    <div class="story-group-content">${storiesHtml}</div>
+                </div>
+            `;
+            dom.storyList.insertAdjacentHTML('beforeend', groupHtml);
+        }
     } catch (e) {
         console.error('Could not load default stories', e);
     }
@@ -1248,6 +1540,7 @@ async function loadMyStories() {
     const localStories = storyManager.getUserStories();
     if (localStories.length > 0) {
         addLocalStoriesToModal(localStories);
+        hydrateLocalStoryThumbnails();
     } else {
         const group = dom.storyList.querySelector('#local-stories-group');
         if (group) group.remove();
@@ -1270,17 +1563,40 @@ function addLocalStoriesToModal(stories) {
     contentArea.innerHTML = stories.map((story) => {
         const safeId = escapeHtml(story.id);
         const safeTitle = escapeHtml(story.title);
+        const firstImageVal = story.images ? Object.values(story.images).find((v) => typeof v === 'string') : null;
+        let thumbHtml = '<div class="story-card-thumb story-card-thumb-fallback" aria-hidden="true">✨</div>';
+        if (firstImageVal) {
+            if (firstImageVal.startsWith('data:')) {
+                thumbHtml = `<div class="story-card-thumb"><img src="${escapeHtml(firstImageVal)}" alt="" class="story-card-thumb-img" loading="lazy" decoding="async"></div>`;
+            } else if (firstImageVal.startsWith('img_')) {
+                thumbHtml = `<div class="story-card-thumb story-card-thumb-fallback"><span class="story-card-thumb-fallback-icon" aria-hidden="true">✨</span><img data-idb-cover="${escapeHtml(firstImageVal)}" alt="" class="story-card-thumb-img hidden" loading="lazy" decoding="async"></div>`;
+            }
+        }
+
+        const searchBlob = `${story.title || ''} my story custom`.toLowerCase();
         return `
-            <div class="story-item" role="button" tabindex="0" data-local-story-id="${safeId}" data-title="${safeTitle}">
-                <span class="story-item-title">${safeTitle}</span>
-                <button type="button" class="theme-button story-share-btn" data-local-story-id="${safeId}" title="${isPeerConnected ? 'Share story' : 'Connect to a peer to share'}" ${isPeerConnected ? '' : 'disabled'}>
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="width: 20px; height: 20px; vertical-align: middle; margin-right: 6px;"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-                    <span>Share</span>
-                </button>
-                <button type="button" class="theme-button story-delete-btn destructive" data-local-story-id="${safeId}" title="Delete story">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-                    <span>Delete</span>
-                </button>
+            <div class="story-item story-card local-story-card" role="button" tabindex="0"
+                 data-local-story-id="${safeId}"
+                 data-title="${safeTitle}"
+                 data-category="my-stories"
+                 data-category-label="My Stories"
+                 data-search="${escapeHtml(searchBlob)}">
+                ${thumbHtml}
+                <div class="story-card-body">
+                    <div class="story-card-header-row">
+                        <span class="story-item-title">${safeTitle}</span>
+                    </div>
+                    <div class="story-card-actions">
+                        <button type="button" class="theme-button story-share-btn" data-local-story-id="${safeId}" title="${isPeerConnected ? 'Share story' : 'Connect to a peer to share'}" ${isPeerConnected ? '' : 'disabled'}>
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="width: 20px; height: 20px; vertical-align: middle; margin-right: 6px;"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                            <span>Share</span>
+                        </button>
+                        <button type="button" class="theme-button story-delete-btn destructive" data-local-story-id="${safeId}" title="Delete story">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                            <span>Delete</span>
+                        </button>
+                    </div>
+                </div>
             </div>`;
     }).join('');
 }
@@ -1436,14 +1752,7 @@ async function handleLoadFromUrl() {
         const stories = await response.json();
         if (!Array.isArray(stories)) throw new Error('Invalid story library manifest.');
 
-        const newStoriesHtml = stories.map((story) => {
-            const fullStoryPath = new URL(story.path, parsedBase).href;
-            return `
-                <div class="story-item" role="button" tabindex="0" data-path="${escapeHtml(fullStoryPath)}">
-                    <span class="story-item-title">${escapeHtml(story.title)}</span>
-                    ${GameUI.getLevelBadgeHtml(story.level)}
-                </div>`;
-        }).join('');
+        const newStoriesHtml = stories.map((story) => renderBuiltInStoryCard(story, parsedBase.href)).join('');
 
         const groupHostname = parsedBase.hostname;
         const SafeSelectorHost = CSS.escape ? CSS.escape(groupHostname) : groupHostname.replace(/"/g, '');
@@ -1457,6 +1766,8 @@ async function handleLoadFromUrl() {
             </div>
         `;
         dom.storyList.insertAdjacentHTML('beforeend', newGroupHtml);
+        syncStoryFilterPills();
+        applyStoryFilters();
         toastManager.show(`Loaded ${stories.length} stories from ${groupHostname}!`, 'success');
     } catch (error) {
         console.error('Error loading story from URL:', error);

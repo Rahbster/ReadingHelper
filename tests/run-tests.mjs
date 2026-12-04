@@ -16,7 +16,8 @@ import {
 } from '../js/ReaderEngine.js';
 import { getSyllables, normalizeWordForSpeech, selectPreferredVoice } from '../js/VoiceManager.js';
 import { SpeechRecognitionManager } from '../js/SpeechRecognitionManager.js';
-import { GameManager, getMinimalPairPartners } from '../js/GameManager.js';
+import { GameManager, getMinimalPairPartners, extractStoryGameWords } from '../js/GameManager.js';
+import { getLevelBadgeHtml } from '../js/GameUI.js';
 import { performance } from 'perf_hooks';
 
 let passed = 0;
@@ -308,12 +309,44 @@ test('Project integrity: HTML IDs, Service Worker appShellFiles, Manifest icons,
     for (const s of stories) {
         const txtPath = `${s.path}story.txt`;
         assert.ok(fs.existsSync(txtPath), `Missing story text: ${txtPath}`);
+        if (s.cover) {
+            const coverPath = `${s.path}${s.cover}`;
+            assert.ok(fs.existsSync(coverPath), `Missing story cover image: ${coverPath}`);
+            assert.ok(/\.webp$/i.test(s.cover), `Story cover should use WebP format: ${coverPath}`);
+        }
         const txt = fs.readFileSync(txtPath, 'utf8');
         for (const im of txt.matchAll(/\[IMAGE:\s*(.*?)\s*\]/g)) {
             const imgPath = `${s.path}${im[1].trim()}`;
             assert.ok(fs.existsSync(imgPath), `Missing story image: ${imgPath}`);
         }
     }
+    assert.ok(sw.includes('MEDIA_CACHE_NAME'), 'Service Worker should separate persistent story media cache from shell cache');
+});
+
+test('Ken Burns framing, Level 4 badge, and age-targeted story game vocabulary extraction', () => {
+    const multiImgStory = `Scene one.\n\n[IMAGE: images/one.webp]\n\nScene two.\n\n[IMAGE: images/two.webp]`;
+    const rendered = buildStoryHtml(multiImgStory, { currentStoryPath: 'stories/demo/' });
+    assert.ok(rendered.includes('class="story-image-frame kb-variant-0"'), 'First image should receive kb-variant-0 frame');
+    assert.ok(rendered.includes('class="story-image-frame kb-variant-1"'), 'Second image should receive kb-variant-1 frame');
+
+    const styleCss = fs.readFileSync('css/style.css', 'utf8');
+    assert.ok(/\.story-image-frame\s*\{[^}]*overflow:\s*hidden/s.test(styleCss), '.story-image-frame must clip Ken Burns pan/zoom overflow');
+    assert.ok(styleCss.includes('body[data-ken-burns="off"]'), 'CSS must allow toggling off Ken Burns motion');
+
+    // Level 4 badge support for ages 11-12
+    const lv4Html = getLevelBadgeHtml(4);
+    assert.ok(lv4Html.includes('level-4') && lv4Html.includes('Level 4 🚀'), 'Level 4 badge should render rocket tier');
+
+    // Level 1 preserves sight words; Level 3+ filters stop words and prioritizes rich vocabulary
+    const whisperText = fs.readFileSync('stories/the_whispering_well_of_willow_creek/story.txt', 'utf8');
+    const whisperPhonetics = JSON.parse(fs.readFileSync('stories/the_whispering_well_of_willow_creek/phonetics.json', 'utf8'));
+
+    const lv1Words = extractStoryGameWords('The cat and the dog ran to a big red house in the sun.', { level: 1 });
+    assert.ok(lv1Words.includes('the') && lv1Words.includes('and'), 'Level 1 should retain sight words');
+
+    const lv3Words = extractStoryGameWords(whisperText, { level: 3, phonetics: whisperPhonetics });
+    assert.ok(!lv3Words.includes('the') && !lv3Words.includes('and') && !lv3Words.includes('was'), 'Level 3 should exclude basic stop words');
+    assert.ok(lv3Words.includes('whispering') && lv3Words.includes('investigate') && lv3Words.includes('mischievous'), 'Level 3 should prioritize curated phonetics & multi-syllable vocabulary');
 });
 
 test('UI/CSS regression guard: modal scroll containment, story-group flex-shrink protection, and inert sidenav', () => {

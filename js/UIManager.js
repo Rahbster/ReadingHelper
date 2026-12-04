@@ -1,6 +1,8 @@
 import * as VoiceManager from './VoiceManager.js';
-import { openDialog, closeDialog, requireParentGate } from './utils/dom-utils.js';
+import { openDialog, closeDialog, prefersReducedMotion, requireParentGate } from './utils/dom-utils.js';
 import { isSoundEnabled, setSoundEnabled } from './sound-effects.js';
+
+const KEN_BURNS_PREF_KEY = 'readingHelperKenBurns';
 
 export class UIManager {
     constructor(dom, chatManager, toastManager, options = {}) {
@@ -18,6 +20,7 @@ export class UIManager {
         if (this.dom.overlay) this.dom.overlay.addEventListener('click', () => this.closeNav());
         if (this.dom.themeToggle) this.dom.themeToggle.addEventListener('click', () => this.toggleTheme());
         if (this.dom.soundToggle) this.dom.soundToggle.addEventListener('click', () => this.toggleSound());
+        if (this.dom.motionToggle) this.dom.motionToggle.addEventListener('click', () => this.toggleMotion());
         if (this.dom.settingsNameInput) this.dom.settingsNameInput.addEventListener('change', (e) => this.updateDisplayName(e));
         if (this.dom.googleApiKeyInput) this.dom.googleApiKeyInput.addEventListener('change', (e) => this.updateGoogleApiKey(e));
         if (this.dom.getApiKeyHelpBtn) this.dom.getApiKeyHelpBtn.addEventListener('click', () => this.openApiKeyHelp());
@@ -63,6 +66,7 @@ export class UIManager {
             this.dom.googleApiKeyInput.value = apiKey;
         }
         this._syncSoundToggleUI();
+        this._syncMotionToggleUI();
         if (this.dom.closeSidenavBtn) {
             this.dom.closeSidenavBtn.focus();
         }
@@ -113,6 +117,44 @@ export class UIManager {
             this._applyTheme(prefersDark ? 'dark' : 'light');
         }
         this._syncSoundToggleUI();
+        this._applyMotionPreference(this.isKenBurnsEnabled());
+    }
+
+    isKenBurnsEnabled() {
+        const stored = localStorage.getItem(KEN_BURNS_PREF_KEY);
+        if (stored === 'on') return true;
+        if (stored === 'off') return false;
+        return !prefersReducedMotion();
+    }
+
+    _applyMotionPreference(enabled) {
+        document.body.setAttribute('data-ken-burns', enabled ? 'on' : 'off');
+        this._syncMotionToggleUI();
+    }
+
+    _syncMotionToggleUI() {
+        if (!this.dom.motionToggle) return;
+        const enabled = this.isKenBurnsEnabled();
+        this.dom.motionToggle.textContent = enabled ? '🎬' : '🖼️';
+        this.dom.motionToggle.setAttribute('aria-pressed', String(enabled));
+        this.dom.motionToggle.setAttribute(
+            'aria-label',
+            enabled ? 'Disable Ken Burns Image Motion' : 'Enable Ken Burns Image Motion'
+        );
+        this.dom.motionToggle.title = enabled ? 'Ken Burns motion enabled' : 'Static illustrations';
+    }
+
+    toggleMotion() {
+        const next = !this.isKenBurnsEnabled();
+        localStorage.setItem(KEN_BURNS_PREF_KEY, next ? 'on' : 'off');
+        this._applyMotionPreference(next);
+        if (this.toastManager) {
+            this.toastManager.show(
+                next ? 'Dynamic image motion enabled.' : 'Dynamic image motion turned off.',
+                'info',
+                1500
+            );
+        }
     }
 
     _syncSoundToggleUI() {

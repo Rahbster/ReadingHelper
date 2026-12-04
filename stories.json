@@ -2,26 +2,46 @@
   {
     "title": "Goldilocks and the Three Bears",
     "path": "stories/goldilocks/",
-    "level": 1
+    "level": 1,
+    "category": "Fairy Tale",
+    "ageRange": "6-7",
+    "cover": "images/house.webp",
+    "summary": "A curious girl wanders into a woodland cottage and samples three bowls of porridge."
   },
   {
     "title": "The Three Little Pigs",
     "path": "stories/three_pigs/",
-    "level": 1
+    "level": 1,
+    "category": "Fairy Tale",
+    "ageRange": "6-7",
+    "cover": "images/three_houses.webp",
+    "summary": "Straw, sticks, or bricks—which house can stand up to the huffing, puffing wolf?"
   },
   {
     "title": "Little Red Riding Hood",
     "path": "stories/little_red/",
-    "level": 2
+    "level": 2,
+    "category": "Fairy Tale",
+    "ageRange": "7-8",
+    "cover": "images/red_cloak.webp",
+    "summary": "Armed with a picnic basket and her bright red cloak, a girl sets off through the woods."
   },
   {
     "title": "Room on the Broom",
     "path": "stories/room_on_the_broom/",
-    "level": 2
+    "level": 2,
+    "category": "Funny & Magical",
+    "ageRange": "7-9",
+    "cover": "images/witch_and_cat.webp",
+    "summary": "A friendly witch, a stormy wind, three helpful animals, and one hungry dragon!"
   },
   {
     "title": "The Whispering Well of Willow Creek",
     "path": "stories/the_whispering_well_of_willow_creek/",
-    "level": 3
+    "level": 3,
+    "category": "Mystery",
+    "ageRange": "9-11",
+    "cover": "images/jasper_daphne_dogs.webp",
+    "summary": "Jasper, Daphne, and their two dogs follow a trail of glowing dust to solve why the town well is singing."
   }
 ]
